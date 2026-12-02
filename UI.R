@@ -195,16 +195,9 @@ ui <- dashboardPage(
           
           box(
             title = "Population by Age Category",
-            width = 6,
+            width = 12,
             status = "success",
             plotOutput("age_category_plot", height = 350)
-          ),
-          
-          box(
-            title = "Population by Notch Number",
-            width = 6,
-            status = "success",
-            plotOutput("notch_plot", height = 350)
           )
           
         )

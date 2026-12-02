@@ -100,62 +100,98 @@ safe_numeric <- function(x) {
 # CONVERT EXCEL DATES
 # ------------------------------------------------------------
 
+
 safe_date <- function(x) {
   
+  # Missing or empty values
   if (is.null(x) || length(x) == 0 || is.na(x)) {
     return(as.Date(NA))
   }
   
+  # Already a Date
   if (inherits(x, "Date")) {
     return(as.Date(x))
   }
   
+  # Date and time objects
   if (inherits(x, "POSIXt")) {
     return(as.Date(x))
   }
   
-  # Excel numeric date values
-  
+  # Numeric Excel date
   if (is.numeric(x)) {
-    
     if (x > 0) {
       return(as.Date(x, origin = "1899-12-30"))
+    } else {
+      return(as.Date(NA))
     }
-    
-    return(as.Date(NA))
   }
   
   x <- trimws(as.character(x))
   
-  if (x == "") {
+  if (is.na(x) || x == "") {
     return(as.Date(NA))
   }
   
+  # Numeric Excel serial stored as text
+  if (grepl("^\\d+(\\.\\d+)?$", x)) {
+    
+    serial <- suppressWarnings(as.numeric(x))
+    
+    if (!is.na(serial) && serial >= 20000 && serial <= 80000) {
+      return(as.Date(serial, origin = "1899-12-30"))
+    }
+  }
+  
+  # Try common date formats, including dates with times
   formats <- c(
     "%Y-%m-%d",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%dT%H:%M:%S",
     "%d/%m/%Y",
+    "%d/%m/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M",
     "%m/%d/%Y",
+    "%m/%d/%Y %H:%M:%S",
     "%d-%m-%Y",
+    "%d-%m-%Y %H:%M:%S",
     "%Y/%m/%d",
     "%d %b %Y",
     "%d %B %Y"
   )
   
-  for (format in formats) {
+  for (fmt in formats) {
     
     result <- suppressWarnings(
-      as.Date(x, format = format)
+      as.Date(x, format = fmt)
     )
     
     if (!is.na(result)) {
       return(result)
     }
+  }
+  
+  # Final attempt: use the first 10 characters of a date string
+  if (nchar(x) >= 10) {
     
+    date_part <- substr(x, 1, 10)
+    
+    for (fmt in c("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")) {
+      
+      result <- suppressWarnings(
+        as.Date(date_part, format = fmt)
+      )
+      
+      if (!is.na(result)) {
+        return(result)
+      }
+    }
   }
   
   as.Date(NA)
-  
 }
+
 
 
 # ------------------------------------------------------------
@@ -232,7 +268,8 @@ find_register_header <- function(sheet_data) {
     dob_aliases <- c(
       "dateofbirth",
       "dob",
-      "birthdate"
+      "birthdate",
+      "Date_Of_Birth"
     )
     
     # Recognised age headings
@@ -1182,56 +1219,6 @@ server <- function(input, output, session) {
   
   
   # ==========================================================
-  # Q. POPULATION BY NOTCH NUMBER
-  # ==========================================================
-  
-  output$notch_plot <- renderPlot({
-    
-    data <- filtered_data() %>%
-      
-      filter(
-        !is.na(Notch_Number),
-        Notch_Number != ""
-      )
-    
-    validate(
-      need(
-        nrow(data) > 0,
-        "No notch-number information is available."
-      )
-    )
-    
-    notch_data <- data %>%
-      
-      count(Notch_Number) %>%
-      
-      arrange(desc(n)) %>%
-      
-      head(20)
-    
-    ggplot(
-      notch_data,
-      aes(
-        x = reorder(Notch_Number, n),
-        y = n
-      )
-    ) +
-      
-      geom_col(fill = "#388e3c") +
-      
-      coord_flip() +
-      
-      labs(
-        x = "Notch Number",
-        y = "Number of Animals"
-      ) +
-      
-      theme_minimal()
-    
-  })
-  
-  
-  # ==========================================================
   # R. DEMOGRAPHIC SEX DISTRIBUTION
   # ==========================================================
   
@@ -1509,46 +1496,73 @@ server <- function(input, output, session) {
   # Y. BIRTHS BY YEAR
   # ==========================================================
   
+  
   output$birth_year_plot <- renderPlot({
     
-    data <- filtered_data() %>%
-      
-      filter(
-        !is.na(Date_of_Birth)
-      ) %>%
-      
+    data <- filtered_data()
+    
+    # Recheck and standardise dates
+    data$Date_of_Birth <- as.Date(
+      vapply(
+        data$Date_of_Birth,
+        function(x) {
+          result <- safe_date(x)
+          
+          if (is.na(result)) {
+            return(NA_character_)
+          }
+          
+          format(result, "%Y-%m-%d")
+        },
+        character(1)
+      )
+    )
+    
+    # Remove missing dates
+    data <- data %>%
+      filter(!is.na(Date_of_Birth)) %>%
       mutate(
-        Birth_Year = format(
-          Date_of_Birth,
-          "%Y"
-        )
-      ) %>%
-      
-      count(Birth_Year)
+        Birth_Year = format(Date_of_Birth, "%Y")
+      )
     
     validate(
       need(
         nrow(data) > 0,
-        "No date-of-birth information is available."
+        "No valid dates of birth were found. Check the Excel date column."
       )
     )
     
+    # Count animals born per year
+    birth_data <- data %>%
+      count(Birth_Year) %>%
+      arrange(Birth_Year)
+    
     ggplot(
-      data,
+      birth_data,
       aes(
         x = Birth_Year,
-        y = n
+        y = n,
+        group = 1
       )
     ) +
       
-      geom_col(fill = "#43a047") +
+      geom_line(
+        colour = "#43a047",
+        linewidth = 1.2
+      ) +
+      
+      geom_point(
+        colour = "#1b5e20",
+        size = 3
+      ) +
       
       geom_text(
         aes(label = n),
-        vjust = -0.5
+        vjust = -0.8
       ) +
       
       labs(
+        title = "Animal Births by Year",
         x = "Birth Year",
         y = "Number of Animals"
       ) +
@@ -1556,6 +1570,7 @@ server <- function(input, output, session) {
       theme_minimal()
     
   })
+  
   
   
   # ==========================================================
