@@ -1,28 +1,22 @@
-# ============================================================
-# WILDLIFE POPULATION DEMOGRAPHIC DASHBOARD
-# UI.R - USER INTERFACE
-# ============================================================
+
+# =========================================================
+# WILDLIFE POPULATION DASHBOARD
+# USER INTERFACE - ui.R
+# =========================================================
 
 library(shiny)
 library(shinydashboard)
+library(ggplot2)
 library(DT)
 
 ui <- dashboardPage(
   
   skin = "green",
   
-  # ----------------------------------------------------------
-  # HEADER
-  # ----------------------------------------------------------
-  
   dashboardHeader(
     title = "Wildlife Population Dashboard",
     titleWidth = 300
   ),
-  
-  # ----------------------------------------------------------
-  # SIDEBAR
-  # ----------------------------------------------------------
   
   dashboardSidebar(
     
@@ -37,139 +31,120 @@ ui <- dashboardPage(
       ),
       
       menuItem(
-        "Demographics",
+        "Population Demographics",
         tabName = "demographics",
         icon = icon("users")
       ),
       
       menuItem(
+        "Reproduction",
+        tabName = "reproduction",
+        icon = icon("baby")
+      ),
+      
+      menuItem(
+        "Sighting Log",
+        tabName = "sightings",
+        icon = icon("binoculars")
+      ),
+      
+      menuItem(
         "Age Analysis",
-        tabName = "age",
+        tabName = "age_analysis",
         icon = icon("chart-line")
       ),
       
       menuItem(
         "Animal Register",
         tabName = "register",
-        icon = icon("paw")
+        icon = icon("clipboard-list")
       )
       
+    ),
+    
+    sidebarMenuOutput("sidebar_menu"),
+    
+    tags$hr(),
+    
+    h4("Data Upload", style = "padding-left: 15px;"),
+    
+    fileInput(
+      inputId = "file",
+      label = "Upload Excel Workbook",
+      accept = c(".xlsx", ".xls")
+    ),
+    
+    tags$hr(),
+    
+    h4("Population Filters", style = "padding-left: 15px;"),
+    
+    selectInput(
+      inputId = "sheet_filter",
+      label = "Source Worksheet",
+      choices = "All Worksheets"
+    ),
+    
+    selectInput(
+      inputId = "sex_filter",
+      label = "Sex",
+      choices = "All"
+    ),
+    
+    selectInput(
+      inputId = "age_class_filter",
+      label = "Age Class",
+      choices = "All"
+    ),
+    
+    selectInput(
+      inputId = "age_category_filter",
+      label = "Age Category",
+      choices = "All"
     )
+    
   ),
-  
-  # ----------------------------------------------------------
-  # DASHBOARD BODY
-  # ----------------------------------------------------------
   
   dashboardBody(
     
     tags$head(
       tags$style(HTML("
         .content-wrapper, .right-side {
-          background-color: #f4f8f2;
-        }
-
-        .skin-green .main-header .logo {
-          background-color: #1b5e20;
-          font-weight: bold;
-        }
-
-        .skin-green .main-header .navbar {
-          background-color: #2e7d32;
-        }
-
-        .skin-green .main-sidebar {
-          background-color: #1b5e20;
+          background-color: #f4f7f4;
         }
 
         .box {
-          border-top: 3px solid #4caf50;
+          border-top: 3px solid #2e7d32;
+        }
+
+        .main-header .logo {
+          font-weight: bold;
         }
 
         .small-box {
           border-radius: 8px;
         }
 
-        h3 {
-          color: #1b5e20;
+        .dataTables_wrapper {
+          overflow-x: auto;
         }
       "))
     ),
     
-    # --------------------------------------------------------
-    # WORKBOOK UPLOAD - VISIBLE ON ALL TABS
-    # --------------------------------------------------------
-    
-    fluidRow(
-      
-      box(
-        title = "Upload Wildlife Population Workbook",
-        width = 12,
-        status = "success",
-        solidHeader = TRUE,
-        
-        fileInput(
-          "excel_file",
-          "Select Excel Workbook",
-          accept = c(".xlsx", ".xls")
-        ),
-        
-        textOutput("workbook_status")
-        
-      )
-      
-    ),
-    
-    # --------------------------------------------------------
-    # TAB CONTENT
-    # --------------------------------------------------------
-    
     tabItems(
       
-      # ======================================================
-      # TAB 1: POPULATION OVERVIEW
-      # ======================================================
+      # ===================================================
+      # POPULATION OVERVIEW
+      # ===================================================
       
       tabItem(
-        
         tabName = "overview",
         
-        h3("Wildlife Population Overview"),
-        
         fluidRow(
           
-          valueBoxOutput("total_animals", width = 3),
-          
-          valueBoxOutput("male_animals", width = 3),
-          
-          valueBoxOutput("female_animals", width = 3),
-          
-          valueBoxOutput("unknown_animals", width = 3)
-          
-        ),
-        
-        fluidRow(
-          
-          box(
-            title = "Population Filters",
-            width = 12,
-            status = "success",
-            
-            selectInput(
-              "filter_sex",
-              "Filter by Sex:",
-              choices = c("All", "Male", "Female", "Unknown"),
-              selected = "All"
-            ),
-            
-            selectInput(
-              "filter_age_class",
-              "Filter by Age Class:",
-              choices = "All",
-              selected = "All"
-            )
-            
-          )
+          valueBoxOutput("total_population", width = 3),
+          valueBoxOutput("male_population", width = 3),
+          valueBoxOutput("female_population", width = 3),
+          valueBoxOutput("unknown_population", width = 3)
           
         ),
         
@@ -177,16 +152,18 @@ ui <- dashboardPage(
           
           box(
             title = "Population by Sex",
-            width = 6,
             status = "success",
-            plotOutput("sex_plot", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("sex_plot", height = 300)
           ),
           
           box(
             title = "Population by Age Class",
-            width = 6,
             status = "success",
-            plotOutput("age_class_plot", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("age_class_plot", height = 300)
           )
           
         ),
@@ -195,39 +172,47 @@ ui <- dashboardPage(
           
           box(
             title = "Population by Age Category",
-            width = 12,
             status = "success",
-            plotOutput("age_category_plot", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("age_category_plot", height = 300)
+          ),
+          
+          box(
+            title = "Notch Status",
+            status = "success",
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("notch_plot", height = 300)
           )
           
         )
         
       ),
       
-      # ======================================================
-      # TAB 2: DEMOGRAPHICS
-      # ======================================================
+      # ===================================================
+      # POPULATION DEMOGRAPHICS
+      # ===================================================
       
       tabItem(
-        
         tabName = "demographics",
-        
-        h3("Wildlife Demographic Analysis"),
         
         fluidRow(
           
           box(
-            title = "Sex Distribution",
-            width = 6,
+            title = "Population by Sex",
             status = "success",
-            plotOutput("demographic_sex_plot", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("demographic_sex_plot", height = 320)
           ),
           
           box(
-            title = "Sex by Age Class",
-            width = 6,
+            title = "Sex Distribution Across Age Classes",
             status = "success",
-            plotOutput("sex_age_class_plot", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("sex_age_class_plot", height = 320)
           )
           
         ),
@@ -236,31 +221,152 @@ ui <- dashboardPage(
           
           box(
             title = "Age Category by Sex",
-            width = 12,
             status = "success",
-            plotOutput("category_sex_plot", height = 400)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("age_category_sex_plot", height = 320)
+          ),
+          
+          box(
+            title = "Annual Rhino Mortality",
+            status = "success",
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("mortality_year_plot", height = 320)
+          )
+          
+        ),
+        
+        fluidRow(
+          
+          valueBoxOutput("total_mortality", width = 4),
+          valueBoxOutput("latest_mortality_year", width = 4),
+          valueBoxOutput("mortality_records", width = 4)
+          
+        )
+        
+      ),
+      
+      # ===================================================
+      # REPRODUCTION
+      # ===================================================
+      
+      tabItem(
+        tabName = "reproduction",
+        
+        fluidRow(
+          
+          valueBoxOutput("total_births", width = 4),
+          valueBoxOutput("mature_females", width = 4),
+          valueBoxOutput("mature_males", width = 4)
+          
+        ),
+        
+        fluidRow(
+          
+          box(
+            title = "Annual Rhino Births",
+            status = "success",
+            solidHeader = TRUE,
+            width = 12,
+            
+            plotOutput(
+              "birth_trend_plot",
+              height = 350
+            ),
+            
+            p(
+              "Shows the number of recorded births by year.",
+              style = "color: grey;"
+            )
+          )
+          
+        ),
+        
+        fluidRow(
+          
+          box(
+            title = "Mature Females Compared with Mature Males",
+            status = "success",
+            solidHeader = TRUE,
+            width = 12,
+            
+            plotOutput(
+              "mature_sex_plot",
+              height = 350
+            ),
+            
+            p(
+              "Maturity is determined using the Age_Class field. Animals classified as Mature or Adult are included.",
+              style = "color: grey;"
+            )
           )
           
         )
         
       ),
       
-      # ======================================================
-      # TAB 3: AGE ANALYSIS
-      # ======================================================
+      # ===================================================
+      # SIGHTING LOG AND TRAFFIC LIGHT MONITORING
+      # ===================================================
       
       tabItem(
+        tabName = "sightings",
         
-        tabName = "age",
+        fluidRow(
+          
+          valueBoxOutput("green_rhinos", width = 3),
+          valueBoxOutput("amber_rhinos", width = 3),
+          valueBoxOutput("red_rhinos", width = 3),
+          valueBoxOutput("unrecorded_rhinos", width = 3)
+          
+        ),
         
-        h3("Wildlife Age Analysis"),
+        fluidRow(
+          
+          box(
+            title = "Rhino Monitoring Status",
+            status = "success",
+            solidHeader = TRUE,
+            width = 12,
+            
+            p(
+              "Monitoring status is calculated from the number of days since the last confirmed sighting."
+            ),
+            
+            DTOutput("sighting_status_table")
+            
+          )
+          
+        ),
+        
+        fluidRow(
+          
+          box(
+            title = "Sighting History",
+            status = "success",
+            solidHeader = TRUE,
+            width = 12,
+            
+            DTOutput("sighting_history_table")
+            
+          )
+          
+        )
+        
+      ),
+      
+      # ===================================================
+      # AGE ANALYSIS
+      # ===================================================
+      
+      tabItem(
+        tabName = "age_analysis",
         
         fluidRow(
           
           valueBoxOutput("average_age", width = 4),
-          
           valueBoxOutput("youngest_age", width = 4),
-          
           valueBoxOutput("oldest_age", width = 4)
           
         ),
@@ -269,123 +375,48 @@ ui <- dashboardPage(
           
           box(
             title = "Age Distribution",
-            width = 6,
             status = "success",
-            plotOutput("age_histogram", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("age_histogram", height = 320)
           ),
           
           box(
-            title = "Births by Year",
-            width = 6,
+            title = "Animals by Birth Year",
             status = "success",
-            plotOutput("birth_year_plot", height = 350)
+            solidHeader = TRUE,
+            width = 6,
+            plotOutput("birth_year_plot", height = 320)
           )
           
         )
         
       ),
       
-      # ======================================================
-      # TAB 4: ANIMAL REGISTER
-      # ======================================================
+      # ===================================================
+      # ANIMAL REGISTER
+      # ===================================================
       
       tabItem(
-        
         tabName = "register",
-        
-        h3("Wildlife Animal Register"),
-        
-        fluidRow(
-          
-          box(
-            title = "Add Animal Record Manually",
-            width = 12,
-            status = "success",
-            
-            textInput(
-              "animal_id",
-              "Animal ID / Name"
-            ),
-            
-            selectInput(
-              "animal_sex",
-              "Sex",
-              choices = c("Female", "Male", "Unknown")
-            ),
-            
-            textInput(
-              "animal_notch",
-              "Notch Number"
-            ),
-            
-            dateInput(
-              "animal_dob",
-              "Date of Birth",
-              value = NA
-            ),
-            
-            numericInput(
-              "animal_age",
-              "Age (Years)",
-              value = NA,
-              min = 0
-            ),
-            
-            textInput(
-              "animal_age_class",
-              "Age Class"
-            ),
-            
-            textInput(
-              "animal_age_category",
-              "Age Category"
-            ),
-            
-            actionButton(
-              "add_animal",
-              "Add Animal",
-              icon = icon("plus"),
-              class = "btn-success"
-            )
-            
-          )
-          
-        ),
         
         fluidRow(
           
           box(
             title = "Animal Register",
-            width = 12,
             status = "success",
-            
-            DTOutput("register_table"),
-            
-            br(),
+            solidHeader = TRUE,
+            width = 12,
             
             downloadButton(
-              "download_register",
+              "download_data",
               "Download Animal Register"
-            )
-            
-          )
-          
-        ),
-        
-        fluidRow(
-          
-          box(
-            title = "Uploaded Workbook Worksheet",
-            width = 12,
-            status = "success",
-            
-            selectInput(
-              "workbook_sheet",
-              "Select Worksheet:",
-              choices = NULL
             ),
             
-            DTOutput("workbook_preview")
+            br(),
+            br(),
+            
+            DTOutput("animal_table")
             
           )
           

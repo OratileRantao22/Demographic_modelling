@@ -1,1684 +1,1645 @@
-# ============================================================
-# WILDLIFE POPULATION DEMOGRAPHIC DASHBOARD
-# SERVER.R - SERVER FUNCTIONS
-# ============================================================
+
+# =========================================================
+# WILDLIFE POPULATION DASHBOARD
+# SERVER - server.R
+# =========================================================
 
 library(shiny)
 library(shinydashboard)
 library(readxl)
-library(DT)
 library(dplyr)
 library(ggplot2)
-
-# ============================================================
-# 1. EMPTY ANIMAL REGISTER
-# ============================================================
-
-empty_register <- data.frame(
-  
-  Animal_ID = character(),
-  Sex = character(),
-  Notch_Number = character(),
-  Date_of_Birth = as.Date(character()),
-  Age = numeric(),
-  Age_Class = character(),
-  Age_Category = character(),
-  
-  stringsAsFactors = FALSE
-  
-)
+library(DT)
+library(lubridate)
+library(scales)
 
 
-# ============================================================
-# 2. HELPER FUNCTIONS
-# ============================================================
+# =========================================================
+# HELPER: STANDARDISE COLUMN NAMES FOR MATCHING
+# =========================================================
 
-# ------------------------------------------------------------
-# STANDARDISE COLUMN HEADINGS
-# ------------------------------------------------------------
-
-normalise_header <- function(x) {
-  
-  if (is.null(x) || length(x) == 0 || is.na(x)) {
-    return("")
-  }
-  
-  x <- tolower(trimws(as.character(x)))
-  
-  gsub("[^a-z0-9]", "", x)
-  
+clean_names <- function(x) {
+  tolower(gsub("[^a-z0-9]", "", x))
 }
 
 
-# ------------------------------------------------------------
-# SAFELY CONVERT VALUES TO TEXT
-# ------------------------------------------------------------
+# =========================================================
+# HELPER: FIND A COLUMN
+# =========================================================
 
-safe_text <- function(x) {
+find_column <- function(df, possible_names) {
   
-  if (is.null(x) || length(x) == 0 || is.na(x)) {
+  actual_names <- names(df)
+  
+  actual_clean <- clean_names(actual_names)
+  possible_clean <- clean_names(possible_names)
+  
+  index <- match(possible_clean, actual_clean)
+  index <- index[!is.na(index)]
+  
+  if (length(index) == 0) {
     return(NA_character_)
   }
   
-  result <- trimws(as.character(x))
-  
-  if (result == "") {
-    return(NA_character_)
-  }
-  
-  result
-  
+  actual_names[index[1]]
 }
 
 
-# ------------------------------------------------------------
-# CONVERT AGE TO NUMERIC
-# ------------------------------------------------------------
+# =========================================================
+# HELPER: GET A COLUMN OR RETURN MISSING VALUES
+# =========================================================
 
-safe_numeric <- function(x) {
+get_column <- function(df, column, default = NA) {
   
-  if (is.null(x) || length(x) == 0 || is.na(x)) {
-    return(NA_real_)
+  if (is.na(column) || length(column) == 0) {
+    return(rep(default, nrow(df)))
   }
   
-  x <- gsub(",", "", as.character(x))
-  
-  x <- gsub("[^0-9.-]", "", x)
-  
-  result <- suppressWarnings(as.numeric(x))
-  
-  if (length(result) == 0 || !is.finite(result)) {
-    return(NA_real_)
-  }
-  
-  result
-  
+  df[[column]]
 }
 
 
-# ------------------------------------------------------------
-# CONVERT EXCEL DATES
-# ------------------------------------------------------------
-
+# =========================================================
+# HELPER: CONVERT DATES
+# =========================================================
 
 safe_date <- function(x) {
   
-  # Missing or empty values
-  if (is.null(x) || length(x) == 0 || is.na(x)) {
-    return(as.Date(NA))
-  }
-  
-  # Already a Date
   if (inherits(x, "Date")) {
+    return(x)
+  }
+  
+  if (inherits(x, "POSIXct") || inherits(x, "POSIXlt")) {
     return(as.Date(x))
   }
   
-  # Date and time objects
-  if (inherits(x, "POSIXt")) {
-    return(as.Date(x))
-  }
-  
-  # Numeric Excel date
   if (is.numeric(x)) {
-    if (x > 0) {
-      return(as.Date(x, origin = "1899-12-30"))
-    } else {
-      return(as.Date(NA))
-    }
+    return(as.Date(x, origin = "1899-12-30"))
   }
   
   x <- trimws(as.character(x))
   
-  if (is.na(x) || x == "") {
-    return(as.Date(NA))
-  }
-  
-  # Numeric Excel serial stored as text
-  if (grepl("^\\d+(\\.\\d+)?$", x)) {
-    
-    serial <- suppressWarnings(as.numeric(x))
-    
-    if (!is.na(serial) && serial >= 20000 && serial <= 80000) {
-      return(as.Date(serial, origin = "1899-12-30"))
-    }
-  }
-  
-  # Try common date formats, including dates with times
-  formats <- c(
-    "%Y-%m-%d",
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%d %H:%M",
-    "%Y-%m-%dT%H:%M:%S",
-    "%d/%m/%Y",
-    "%d/%m/%Y %H:%M:%S",
-    "%d/%m/%Y %H:%M",
-    "%m/%d/%Y",
-    "%m/%d/%Y %H:%M:%S",
-    "%d-%m-%Y",
-    "%d-%m-%Y %H:%M:%S",
-    "%Y/%m/%d",
-    "%d %b %Y",
-    "%d %B %Y"
+  result <- suppressWarnings(
+    lubridate::parse_date_time(
+      x,
+      orders = c(
+        "ymd", "dmy", "mdy",
+        "ymd HMS", "dmy HMS",
+        "ymd HM", "dmy HM"
+      )
+    )
   )
   
-  for (fmt in formats) {
-    
-    result <- suppressWarnings(
-      as.Date(x, format = fmt)
-    )
-    
-    if (!is.na(result)) {
-      return(result)
-    }
-  }
-  
-  # Final attempt: use the first 10 characters of a date string
-  if (nchar(x) >= 10) {
-    
-    date_part <- substr(x, 1, 10)
-    
-    for (fmt in c("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")) {
-      
-      result <- suppressWarnings(
-        as.Date(date_part, format = fmt)
-      )
-      
-      if (!is.na(result)) {
-        return(result)
-      }
-    }
-  }
-  
-  as.Date(NA)
+  as.Date(result)
 }
 
 
+# =========================================================
+# HELPER: EMPTY DATA FRAMES
+# =========================================================
 
-# ------------------------------------------------------------
-# STANDARDISE SEX VALUES
-# ------------------------------------------------------------
+empty_reproduction <- function() {
+  data.frame(
+    Mother_ID = character(),
+    Species = character(),
+    Birth_Date = as.Date(character()),
+    Calf_ID = character(),
+    Calf_Outcome = character()
+  )
+}
 
-normalise_sex <- function(x) {
-  
-  x <- tolower(trimws(as.character(x)))
-  
-  if (is.na(x) || x == "") {
-    return("Unknown")
-  }
-  
-  if (x %in% c("m", "male", "bull", "boy")) {
-    return("Male")
-  }
-  
-  if (x %in% c("f", "female", "cow", "girl")) {
-    return("Female")
-  }
-  
-  "Unknown"
-  
+empty_sightings <- function() {
+  data.frame(
+    Animal_ID = character(),
+    Species = character(),
+    Date_Seen = as.Date(character()),
+    Time_Seen = character(),
+    Location = character(),
+    Observer = character(),
+    Notes = character()
+  )
+}
+
+empty_mortality <- function() {
+  data.frame(
+    Animal_ID = character(),
+    Species = character(),
+    Date_of_Death = as.Date(character()),
+    Sex = character(),
+    Cause_of_Death = character()
+  )
 }
 
 
-# ============================================================
-# 3. FIND ANIMAL REGISTER HEADINGS
-# ============================================================
+# =========================================================
+# MAIN FUNCTION: PROCESS EXCEL WORKBOOK
+# =========================================================
 
-find_register_header <- function(sheet_data) {
+process_workbook <- function(file) {
   
-  if (nrow(sheet_data) == 0 || ncol(sheet_data) == 0) {
-    return(NULL)
+  if (!is.character(file) ||
+      length(file) != 1 ||
+      is.na(file) ||
+      !nzchar(file) ||
+      !file.exists(file)) {
+    
+    stop("The uploaded Excel file path is invalid.")
   }
   
-  max_rows <- min(nrow(sheet_data), 50)
+  sheets <- readxl::excel_sheets(file)
   
-  for (r in seq_len(max_rows)) {
-    
-    headings <- vapply(
-      
-      seq_len(ncol(sheet_data)),
-      
-      function(j) {
-        normalise_header(sheet_data[[j]][[r]])
-      },
-      
-      character(1)
-      
-    )
-    
-    # Recognised ID headings
-    
-    id_aliases <- c(
-      "id",
-      "idname",
-      "animalid",
-      "animalname",
-      "individualid",
-      "name"
-    )
-    
-    # Recognised sex headings
-    
-    sex_aliases <- c(
-      "sex",
-      "gender"
-    )
-    
-    # Recognised date of birth headings
-    
-    dob_aliases <- c(
-      "dateofbirth",
-      "dob",
-      "birthdate",
-      "Date_Of_Birth"
-    )
-    
-    # Recognised age headings
-    
-    age_aliases <- c(
-      "age",
-      "ageyears",
-      "ageinyears"
-    )
-    
-    id_col <- which(headings %in% id_aliases)
-    
-    sex_col <- which(headings %in% sex_aliases)
-    
-    dob_col <- which(headings %in% dob_aliases)
-    
-    age_col <- which(headings %in% age_aliases)
-    
-    if (
-      
-      length(id_col) > 0 &&
-      length(sex_col) > 0 &&
-      (length(dob_col) > 0 || length(age_col) > 0)
-      
-    ) {
-      
-      return(list(
-        
-        header_row = r,
-        
-        id_col = id_col[1],
-        
-        sex_col = sex_col[1],
-        
-        dob_col = if (length(dob_col) > 0) dob_col[1] else NA_integer_,
-        
-        age_col = if (length(age_col) > 0) age_col[1] else NA_integer_,
-        
-        headings = headings
-        
-      ))
-      
-    }
-    
+  if (length(sheets) == 0) {
+    stop("No worksheets were found in the workbook.")
   }
   
-  NULL
-  
-}
-
-
-# ============================================================
-# 4. EXTRACT ANIMAL RECORDS FROM A WORKSHEET
-# ============================================================
-
-extract_sheet_animals <- function(sheet_data) {
-  
-  header_info <- find_register_header(sheet_data)
-  
-  if (is.null(header_info)) {
-    return(empty_register)
-  }
-  
-  header_row <- header_info$header_row
-  
-  id_col <- header_info$id_col
-  
-  sex_col <- header_info$sex_col
-  
-  dob_col <- header_info$dob_col
-  
-  age_col <- header_info$age_col
-  
-  headings <- header_info$headings
-  
-  # Find optional columns
-  
-  notch_col <- which(headings %in% c(
-    "notch",
-    "notchnumber",
-    "animalnotch"
-  ))
-  
-  age_class_col <- which(headings %in% c(
-    "ageclass",
-    "class"
-  ))
-  
-  age_category_col <- which(headings %in% c(
-    "agecategory",
-    "category"
-  ))
-  
-  get_value <- function(row, column) {
+  # Read all worksheets
+  workbook <- lapply(sheets, function(sheet) {
     
-    if (is.na(column)) {
-      return(NA)
-    }
-    
-    if (column > ncol(sheet_data)) {
-      return(NA)
-    }
-    
-    sheet_data[[column]][[row]]
-    
-  }
-  
-  if (header_row >= nrow(sheet_data)) {
-    return(empty_register)
-  }
-  
-  records <- list()
-  
-  for (r in seq.int(header_row + 1, nrow(sheet_data))) {
-    
-    animal_id <- safe_text(
-      get_value(r, id_col)
+    df <- as.data.frame(
+      readxl::read_excel(file, sheet = sheet)
     )
     
-    if (is.na(animal_id)) {
-      next
-    }
+    df <- df[
+      rowSums(!is.na(df)) > 0,
+      ,
+      drop = FALSE
+    ]
     
-    # Exclude common summary rows
-    
-    if (tolower(animal_id) %in% c(
-      "total",
-      "grand total",
-      "subtotal",
-      "male",
-      "female"
-    )) {
-      next
-    }
-    
-    sex_value <- normalise_sex(
-      get_value(r, sex_col)
-    )
-    
-    dob_value <- if (!is.na(dob_col)) {
-      
-      safe_date(get_value(r, dob_col))
-      
-    } else {
-      
-      as.Date(NA)
-      
-    }
-    
-    age_value <- if (!is.na(age_col)) {
-      
-      safe_numeric(get_value(r, age_col))
-      
-    } else {
-      
-      NA_real_
-      
-    }
-    
-    # Calculate age from date of birth if age is unavailable
-    
-    if (
-      is.na(age_value) &&
-      !is.na(dob_value)
-    ) {
-      
-      age_value <- as.numeric(
-        difftime(
-          Sys.Date(),
-          dob_value,
-          units = "days"
-        )
-      ) / 365.25
-      
-    }
-    
-    # Do not include obvious non-animal records
-    
-    records[[length(records) + 1]] <- data.frame(
-      
-      Animal_ID = animal_id,
-      
-      Sex = sex_value,
-      
-      Notch_Number = if (length(notch_col) > 0) {
-        safe_text(get_value(r, notch_col[1]))
-      } else {
-        NA_character_
-      },
-      
-      Date_of_Birth = dob_value,
-      
-      Age = age_value,
-      
-      Age_Class = if (length(age_class_col) > 0) {
-        safe_text(get_value(r, age_class_col[1]))
-      } else {
-        NA_character_
-      },
-      
-      Age_Category = if (length(age_category_col) > 0) {
-        safe_text(get_value(r, age_category_col[1]))
-      } else {
-        NA_character_
-      },
-      
-      stringsAsFactors = FALSE
-      
-    )
-    
-  }
+    df
+  })
   
-  if (length(records) == 0) {
-    return(empty_register)
-  }
+  names(workbook) <- sheets
   
-  result <- bind_rows(records)
   
-  result <- result %>%
-    filter(
-      !is.na(Animal_ID),
-      Animal_ID != ""
-    )
+  # =======================================================
+  # IDENTIFY DEMOGRAPHIC WORKSHEETS
+  # =======================================================
   
-  result
-  
-}
-
-
-# ============================================================
-# 5. READ ALL WORKSHEETS FROM THE EXCEL WORKBOOK
-# ============================================================
-
-read_wildlife_workbook <- function(file_path) {
-  
-  sheets <- readxl::excel_sheets(file_path)
-  
-  workbook <- list()
+  demographic_data <- list()
   
   for (sheet in sheets) {
     
-    workbook[[sheet]] <- readxl::read_excel(
-      
-      file_path,
-      
-      sheet = sheet,
-      
-      col_names = FALSE,
-      
-      .name_repair = "minimal"
-      
+    df <- workbook[[sheet]]
+    
+    sheet_name <- clean_names(sheet)
+    
+    # Exclude the specialist worksheets
+    specialist_sheet <- grepl(
+      "reproduction|birth|sighting|mortality|death",
+      sheet_name
     )
     
-  }
-  
-  workbook
-  
-}
-
-
-# ============================================================
-# 6. EXTRACT ANIMALS FROM ALL WORKSHEETS
-# ============================================================
-
-extract_workbook_animals <- function(workbook) {
-  
-  if (length(workbook) == 0) {
-    return(empty_register)
-  }
-  
-  all_records <- list()
-  
-  for (sheet_name in names(workbook)) {
+    if (specialist_sheet) next
     
-    sheet_data <- workbook[[sheet_name]]
+    id_col <- find_column(
+      df,
+      c("ID/Name", "ID", "Name", "Animal ID")
+    )
     
-    sheet_animals <- extract_sheet_animals(sheet_data)
+    sex_col <- find_column(df, "Sex")
     
-    if (nrow(sheet_animals) > 0) {
+    dob_col <- find_column(
+      df,
+      c("Date_of_Birth", "Date of Birth", "DOB")
+    )
+    
+    age_col <- find_column(
+      df,
+      c("Age(years)", "Age", "Age Years")
+    )
+    
+    notch_col <- find_column(df, "Notch")
+    
+    age_class_col <- find_column(
+      df,
+      c("Age_Class", "Age Class")
+    )
+    
+    age_category_col <- find_column(
+      df,
+      c("Age_Category", "Age Category")
+    )
+    
+    # A demographic worksheet must have ID, Sex,
+    # and at least one other demographic field.
+    has_demographic_fields <- any(
+      !is.na(c(
+        dob_col,
+        age_col,
+        notch_col,
+        age_class_col,
+        age_category_col
+      ))
+    )
+    
+    if (
+      !is.na(id_col) &&
+      !is.na(sex_col) &&
+      has_demographic_fields
+    ) {
       
-      all_records[[length(all_records) + 1]] <- sheet_animals
-      
+      demographic_data[[sheet]] <- data.frame(
+        
+        Animal_ID = as.character(
+          get_column(df, id_col)
+        ),
+        
+        Sex = as.character(
+          get_column(df, sex_col)
+        ),
+        
+        Notch = as.character(
+          get_column(df, notch_col)
+        ),
+        
+        DOB = safe_date(
+          get_column(df, dob_col)
+        ),
+        
+        Age = suppressWarnings(
+          as.numeric(
+            as.character(
+              get_column(df, age_col)
+            )
+          )
+        ),
+        
+        Age_Class = as.character(
+          get_column(df, age_class_col)
+        ),
+        
+        Age_Category = as.character(
+          get_column(df, age_category_col)
+        ),
+        
+        Source_Sheet = sheet,
+        
+        stringsAsFactors = FALSE
+      )
     }
-    
   }
   
-  if (length(all_records) == 0) {
-    return(empty_register)
+  
+  if (length(demographic_data) == 0) {
+    stop(
+      paste(
+        "No demographic worksheets were found.",
+        "At least one worksheet must contain an animal ID,",
+        "Sex and another demographic field."
+      )
+    )
   }
   
-  bind_rows(all_records) %>%
-    
-    distinct(Animal_ID, .keep_all = TRUE)
   
+  # Combine demographic worksheets
+  population <- dplyr::bind_rows(demographic_data)
+  
+  
+  # =======================================================
+  # CLEAN POPULATION DATA
+  # =======================================================
+  
+  population <- population %>%
+    dplyr::mutate(
+      
+      dplyr::across(
+        c(
+          Animal_ID,
+          Sex,
+          Notch,
+          Age_Class,
+          Age_Category,
+          Source_Sheet
+        ),
+        ~ trimws(as.character(.x))
+      ),
+      
+      Sex = dplyr::case_when(
+        tolower(Sex) %in% c("m", "male") ~ "Male",
+        tolower(Sex) %in% c("f", "female") ~ "Female",
+        is.na(Sex) | Sex == "" ~ "Unknown",
+        TRUE ~ Sex
+      ),
+      
+      Age_Class = dplyr::if_else(
+        is.na(Age_Class) | Age_Class == "",
+        "Unknown",
+        Age_Class
+      ),
+      
+      Age_Category = dplyr::if_else(
+        is.na(Age_Category) | Age_Category == "",
+        "Unknown",
+        Age_Category
+      ),
+      
+      Notch_Status = dplyr::case_when(
+        is.na(Notch) | Notch == "" ~ "Not Recorded",
+        tolower(Notch) %in%
+          c("no", "none", "not notched", "n/a") ~ "No Notch",
+        TRUE ~ "Notched"
+      )
+    )
+  
+  
+  # Calculate age where age is missing
+  calculated_age <- floor(
+    as.numeric(
+      difftime(
+        Sys.Date(),
+        population$DOB,
+        units = "days"
+      )
+    ) / 365.2425
+  )
+  
+  population$Age <- ifelse(
+    is.na(population$Age) &
+      !is.na(population$DOB),
+    calculated_age,
+    population$Age
+  )
+  
+  
+  # Remove empty demographic records
+  population <- population %>%
+    dplyr::filter(
+      !(
+        (is.na(Animal_ID) | Animal_ID == "") &
+          Sex == "Unknown" &
+          is.na(DOB) &
+          is.na(Age) &
+          (is.na(Notch) | Notch == "") &
+          Age_Class == "Unknown" &
+          Age_Category == "Unknown"
+      )
+    )
+  
+  
+  # =======================================================
+  # IDENTIFY REPRODUCTION WORKSHEET
+  # =======================================================
+  
+  reproduction_list <- list()
+  
+  for (sheet in sheets) {
+    
+    df <- workbook[[sheet]]
+    
+    birth_col <- find_column(
+      df,
+      c(
+        "Birth Date",
+        "Birth_Date",
+        "Date Born",
+        "Calving Date",
+        "Calf DOB"
+      )
+    )
+    
+    mother_col <- find_column(
+      df,
+      c(
+        "Mother ID",
+        "Mother_ID",
+        "Dam ID",
+        "Female ID"
+      )
+    )
+    
+    calf_col <- find_column(
+      df,
+      c("Calf ID", "Calf_ID", "Offspring ID")
+    )
+    
+    sheet_name <- clean_names(sheet)
+    
+    if (
+      !is.na(birth_col) &&
+      (
+        !is.na(mother_col) ||
+        grepl("reproduction|birth", sheet_name)
+      )
+    ) {
+      
+      reproduction_list[[sheet]] <- data.frame(
+        
+        Mother_ID = as.character(
+          get_column(df, mother_col)
+        ),
+        
+        Species = as.character(
+          get_column(
+            df,
+            find_column(df, "Species")
+          )
+        ),
+        
+        Birth_Date = safe_date(
+          get_column(df, birth_col)
+        ),
+        
+        Calf_ID = as.character(
+          get_column(df, calf_col)
+        ),
+        
+        Calf_Outcome = as.character(
+          get_column(
+            df,
+            find_column(
+              df,
+              c("Calf Outcome", "Birth Outcome", "Outcome")
+            )
+          )
+        ),
+        
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  
+  reproduction <- if (length(reproduction_list) > 0) {
+    dplyr::bind_rows(reproduction_list)
+  } else {
+    empty_reproduction()
+  }
+  
+  
+  # =======================================================
+  # IDENTIFY SIGHTING WORKSHEET
+  # =======================================================
+  
+  sighting_list <- list()
+  
+  for (sheet in sheets) {
+    
+    df <- workbook[[sheet]]
+    
+    id_col <- find_column(
+      df,
+      c("Animal ID", "ID/Name", "ID", "Name")
+    )
+    
+    date_col <- find_column(
+      df,
+      c(
+        "Date Seen",
+        "Date_Seen",
+        "Sighting Date",
+        "Observation Date"
+      )
+    )
+    
+    sheet_name <- clean_names(sheet)
+    
+    if (
+      !is.na(id_col) &&
+      !is.na(date_col) &&
+      grepl("sighting|observation", sheet_name)
+    ) {
+      
+      sighting_list[[sheet]] <- data.frame(
+        
+        Animal_ID = as.character(
+          get_column(df, id_col)
+        ),
+        
+        Species = as.character(
+          get_column(
+            df,
+            find_column(df, "Species")
+          )
+        ),
+        
+        Date_Seen = safe_date(
+          get_column(df, date_col)
+        ),
+        
+        Time_Seen = as.character(
+          get_column(
+            df,
+            find_column(df, c("Time Seen", "Time"))
+          )
+        ),
+        
+        Location = as.character(
+          get_column(
+            df,
+            c(
+              find_column(df, "Location"),
+              find_column(df, "Area"),
+              find_column(df, "Last Seen Location")
+            )[1]
+          )
+        ),
+        
+        Observer = as.character(
+          get_column(df, c(
+            find_column(df, "Observer"),
+            find_column(df, "Recorded By")
+          )[1])
+        ),
+        
+        Notes = as.character(
+          get_column(df, find_column(df, "Notes"))
+        ),
+        
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  
+  sightings <- if (length(sighting_list) > 0) {
+    dplyr::bind_rows(sighting_list)
+  } else {
+    empty_sightings()
+  }
+  
+  
+  # =======================================================
+  # IDENTIFY MORTALITY WORKSHEET
+  # =======================================================
+  
+  mortality_list <- list()
+  
+  for (sheet in sheets) {
+    
+    df <- workbook[[sheet]]
+    
+    id_col <- find_column(
+      df,
+      c("Animal ID", "ID/Name", "ID", "Name")
+    )
+    
+    death_col <- find_column(
+      df,
+      c(
+        "Date of Death",
+        "Date_of_Death",
+        "Death Date",
+        "Date Died"
+      )
+    )
+    
+    sheet_name <- clean_names(sheet)
+    
+    if (
+      !is.na(id_col) &&
+      !is.na(death_col) &&
+      grepl("mortality|death", sheet_name)
+    ) {
+      
+      mortality_list[[sheet]] <- data.frame(
+        
+        Animal_ID = as.character(
+          get_column(df, id_col)
+        ),
+        
+        Species = as.character(
+          get_column(
+            df,
+            find_column(df, "Species")
+          )
+        ),
+        
+        Date_of_Death = safe_date(
+          get_column(df, death_col)
+        ),
+        
+        Sex = as.character(
+          get_column(df, find_column(df, "Sex"))
+        ),
+        
+        Cause_of_Death = as.character(
+          get_column(
+            df,
+            c(
+              find_column(df, "Cause of Death"),
+              find_column(df, "Cause")
+            )[1]
+          )
+        ),
+        
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  
+  mortality <- if (length(mortality_list) > 0) {
+    dplyr::bind_rows(mortality_list)
+  } else {
+    empty_mortality()
+  }
+  
+  
+  # Return all processed datasets
+  list(
+    population = population,
+    reproduction = reproduction,
+    sightings = sightings,
+    mortality = mortality
+  )
 }
 
 
-# ============================================================
-# 7. SERVER
-# ============================================================
+# =========================================================
+# SHINY SERVER
+# =========================================================
 
 server <- function(input, output, session) {
   
   
-  # ==========================================================
-  # A. MANUAL ANIMAL RECORDS
-  # ==========================================================
+  # =======================================================
+  # READ UPLOADED WORKBOOK
+  # =======================================================
   
-  animal_records <- reactiveVal(empty_register)
-  
-  
-  # ==========================================================
-  # B. READ UPLOADED WORKBOOK
-  # ==========================================================
-  
-  workbook_data <- reactive({
+  workbook_data <- shiny::reactive({
     
-    req(input$excel_file)
+    shiny::req(input$file)
     
-    tryCatch({
-      
-      read_wildlife_workbook(
-        input$excel_file$datapath
-      )
-      
-    }, error = function(e) {
-      
-      showNotification(
-        
-        paste(
-          "Workbook error:",
-          conditionMessage(e)
-        ),
-        
-        type = "error",
-        duration = 10
-        
-      )
-      
-      NULL
-      
-    })
+    file_path <- input$file$datapath
     
+    shiny::req(
+      is.character(file_path),
+      length(file_path) == 1,
+      !is.na(file_path),
+      nzchar(file_path),
+      file.exists(file_path)
+    )
+    
+    process_workbook(file_path)
   })
   
   
-  # ==========================================================
-  # C. EXTRACT UPLOADED ANIMAL RECORDS
-  # ==========================================================
+  # =======================================================
+  # INDIVIDUAL DATASETS
+  # =======================================================
   
-  uploaded_animals <- reactive({
+  population_data <- shiny::reactive({
+    workbook_data()$population
+  })
+  
+  reproduction_data <- shiny::reactive({
+    workbook_data()$reproduction
+  })
+  
+  sightings_data <- shiny::reactive({
+    workbook_data()$sightings
+  })
+  
+  mortality_data <- shiny::reactive({
+    workbook_data()$mortality
+  })
+  
+  
+  # =======================================================
+  # UPDATE FILTERS
+  # =======================================================
+  
+  observeEvent(population_data(), {
     
-    req(workbook_data())
+    data <- population_data()
     
-    extract_workbook_animals(
-      workbook_data()
+    updateSelectInput(
+      session,
+      "sheet_filter",
+      choices = c(
+        "All Worksheets",
+        sort(unique(data$Source_Sheet))
+      ),
+      selected = "All Worksheets"
+    )
+    
+    updateSelectInput(
+      session,
+      "sex_filter",
+      choices = c(
+        "All",
+        sort(unique(data$Sex))
+      ),
+      selected = "All"
+    )
+    
+    updateSelectInput(
+      session,
+      "age_class_filter",
+      choices = c(
+        "All",
+        sort(unique(data$Age_Class))
+      ),
+      selected = "All"
+    )
+    
+    updateSelectInput(
+      session,
+      "age_category_filter",
+      choices = c(
+        "All",
+        sort(unique(data$Age_Category))
+      ),
+      selected = "All"
     )
     
   })
   
   
-  # ==========================================================
-  # D. COMBINE UPLOADED AND MANUAL RECORDS
-  # ==========================================================
+  # =======================================================
+  # FILTER POPULATION DATA
+  # =======================================================
   
-  combined_data <- reactive({
+  filtered_data <- shiny::reactive({
     
-    uploaded <- uploaded_animals()
+    data <- population_data()
     
-    manual <- animal_records()
-    
-    combined <- bind_rows(
-      uploaded,
-      manual
-    )
-    
-    # Remove duplicate animal IDs.
-    # Uploaded records are kept first.
-    
-    combined <- combined %>%
-      
-      filter(
-        !is.na(Animal_ID),
-        Animal_ID != ""
-      ) %>%
-      
-      distinct(
-        Animal_ID,
-        .keep_all = TRUE
-      )
-    
-    combined
-    
-  })
-  
-  
-  # ==========================================================
-  # E. FILTER DATA
-  # ==========================================================
-  
-  filtered_data <- reactive({
-    
-    data <- combined_data()
-    
-    if (nrow(data) == 0) {
-      return(data)
-    }
-    
-    if (
-      !is.null(input$filter_sex) &&
-      input$filter_sex != "All"
-    ) {
+    if (!is.null(input$sheet_filter) &&
+        input$sheet_filter != "All Worksheets") {
       
       data <- data %>%
-        
-        filter(
-          Sex == input$filter_sex
+        dplyr::filter(
+          Source_Sheet == input$sheet_filter
         )
-      
     }
     
-    if (
-      !is.null(input$filter_age_class) &&
-      input$filter_age_class != "All"
-    ) {
+    if (!is.null(input$sex_filter) &&
+        input$sex_filter != "All") {
       
       data <- data %>%
-        
-        filter(
-          Age_Class == input$filter_age_class
+        dplyr::filter(
+          Sex == input$sex_filter
         )
+    }
+    
+    if (!is.null(input$age_class_filter) &&
+        input$age_class_filter != "All") {
       
+      data <- data %>%
+        dplyr::filter(
+          Age_Class == input$age_class_filter
+        )
+    }
+    
+    if (!is.null(input$age_category_filter) &&
+        input$age_category_filter != "All") {
+      
+      data <- data %>%
+        dplyr::filter(
+          Age_Category == input$age_category_filter
+        )
     }
     
     data
-    
   })
   
   
-  # ==========================================================
-  # F. UPDATE AGE CLASS FILTER
-  # ==========================================================
+  # =======================================================
+  # POPULATION OVERVIEW VALUE BOXES
+  # =======================================================
   
-  observe({
-    
-    data <- combined_data()
-    
-    age_classes <- sort(unique(
-      na.omit(data$Age_Class)
-    ))
-    
-    updateSelectInput(
-      
-      session,
-      
-      "filter_age_class",
-      
-      choices = c(
-        "All",
-        age_classes
-      ),
-      
-      selected = "All"
-      
-    )
-    
-  })
-  
-  
-  # ==========================================================
-  # G. WORKBOOK STATUS
-  # ==========================================================
-  
-  output$workbook_status <- renderText({
-    
-    if (is.null(input$excel_file)) {
-      
-      return(
-        "Please upload an Excel workbook to begin."
-      )
-      
-    }
-    
-    workbook <- workbook_data()
-    
-    if (is.null(workbook)) {
-      
-      return(
-        "The workbook could not be read. Check that it is a valid Excel file."
-      )
-      
-    }
-    
-    records <- uploaded_animals()
-    
-    sheet_count <- length(workbook)
-    
-    if (nrow(records) > 0) {
-      
-      paste0(
-        
-        "Workbook loaded successfully. ",
-        
-        sheet_count,
-        
-        " worksheets found. ",
-        
-        nrow(records),
-        
-        " individual animal records detected."
-        
-      )
-      
-    } else {
-      
-      paste0(
-        
-        "Workbook loaded successfully. ",
-        
-        sheet_count,
-        
-        " worksheets found, but no individual animal register was detected. ",
-        
-        "The workbook worksheets can still be previewed below."
-        
-      )
-      
-    }
-    
-  })
-  
-  
-  # ==========================================================
-  # H. UPDATE WORKSHEET DROPDOWN
-  # ==========================================================
-  
-  observeEvent(workbook_data(), {
-    
-    workbook <- workbook_data()
-    
-    if (is.null(workbook)) {
-      return()
-    }
-    
-    updateSelectInput(
-      
-      session,
-      
-      "workbook_sheet",
-      
-      choices = names(workbook),
-      
-      selected = names(workbook)[1]
-      
-    )
-    
-  })
-  
-  
-  # ==========================================================
-  # I. ADD MANUAL ANIMAL RECORD
-  # ==========================================================
-  
-  observeEvent(input$add_animal, {
-    
-    req(input$animal_id)
-    
-    animal_id <- trimws(input$animal_id)
-    
-    if (animal_id == "") {
-      
-      showNotification(
-        "Please enter an animal ID or name.",
-        type = "error"
-      )
-      
-      return()
-      
-    }
-    
-    if (
-      is.na(input$animal_dob) &&
-      is.na(input$animal_age)
-    ) {
-      
-      showNotification(
-        "Please enter either a date of birth or an age.",
-        type = "error"
-      )
-      
-      return()
-      
-    }
-    
-    existing <- combined_data()
-    
-    if (
-      nrow(existing) > 0 &&
-      animal_id %in% existing$Animal_ID
-    ) {
-      
-      showNotification(
-        "This animal ID already exists in the register.",
-        type = "error"
-      )
-      
-      return()
-      
-    }
-    
-    dob <- safe_date(input$animal_dob)
-    
-    age <- safe_numeric(input$animal_age)
-    
-    if (
-      is.na(age) &&
-      !is.na(dob)
-    ) {
-      
-      age <- as.numeric(
-        difftime(
-          Sys.Date(),
-          dob,
-          units = "days"
-        )
-      ) / 365.25
-      
-    }
-    
-    new_animal <- data.frame(
-      
-      Animal_ID = animal_id,
-      
-      Sex = input$animal_sex,
-      
-      Notch_Number = safe_text(input$animal_notch),
-      
-      Date_of_Birth = dob,
-      
-      Age = age,
-      
-      Age_Class = safe_text(input$animal_age_class),
-      
-      Age_Category = safe_text(input$animal_age_category),
-      
-      stringsAsFactors = FALSE
-      
-    )
-    
-    updated <- bind_rows(
-      animal_records(),
-      new_animal
-    )
-    
-    animal_records(updated)
-    
-    showNotification(
-      "Animal record added successfully.",
-      type = "message"
-    )
-    
-    updateTextInput(
-      session,
-      "animal_id",
-      value = ""
-    )
-    
-    updateTextInput(
-      session,
-      "animal_notch",
-      value = ""
-    )
-    
-    updateNumericInput(
-      session,
-      "animal_age",
-      value = NA
-    )
-    
-    updateTextInput(
-      session,
-      "animal_age_class",
-      value = ""
-    )
-    
-    updateTextInput(
-      session,
-      "animal_age_category",
-      value = ""
-    )
-    
-  })
-  
-  
-  # ==========================================================
-  # J. TOTAL POPULATION
-  # ==========================================================
-  
-  output$total_animals <- renderValueBox({
+  output$total_population <- renderValueBox({
     
     data <- filtered_data()
     
     valueBox(
-      
-      value = nrow(data),
-      
-      subtitle = "Total Animals",
-      
+      nrow(data),
+      "Total Population",
       icon = icon("paw"),
-      
       color = "green"
-      
     )
-    
   })
   
   
-  # ==========================================================
-  # K. MALE POPULATION
-  # ==========================================================
-  
-  output$male_animals <- renderValueBox({
+  output$male_population <- renderValueBox({
     
     data <- filtered_data()
     
-    total <- sum(
-      data$Sex == "Male",
-      na.rm = TRUE
-    )
-    
     valueBox(
-      
-      value = total,
-      
-      subtitle = "Male Animals",
-      
+      sum(data$Sex == "Male", na.rm = TRUE),
+      "Male Population",
       icon = icon("mars"),
-      
       color = "blue"
-      
     )
-    
   })
   
   
-  # ==========================================================
-  # L. FEMALE POPULATION
-  # ==========================================================
-  
-  output$female_animals <- renderValueBox({
+  output$female_population <- renderValueBox({
     
     data <- filtered_data()
     
-    total <- sum(
-      data$Sex == "Female",
-      na.rm = TRUE
-    )
-    
     valueBox(
-      
-      value = total,
-      
-      subtitle = "Female Animals",
-      
+      sum(data$Sex == "Female", na.rm = TRUE),
+      "Female Population",
       icon = icon("venus"),
-      
       color = "purple"
-      
     )
-    
   })
   
   
-  # ==========================================================
-  # M. UNKNOWN SEX
-  # ==========================================================
-  
-  output$unknown_animals <- renderValueBox({
+  output$unknown_population <- renderValueBox({
     
     data <- filtered_data()
     
-    total <- sum(
-      data$Sex == "Unknown",
-      na.rm = TRUE
-    )
-    
     valueBox(
-      
-      value = total,
-      
-      subtitle = "Unknown Sex",
-      
-      icon = icon("question"),
-      
+      sum(data$Sex == "Unknown", na.rm = TRUE),
+      "Unknown Sex",
+      icon = icon("question-circle"),
       color = "yellow"
-      
     )
-    
   })
   
   
-  # ==========================================================
-  # N. POPULATION BY SEX
-  # ==========================================================
+  # =======================================================
+  # POPULATION OVERVIEW GRAPHS
+  # =======================================================
   
   output$sex_plot <- renderPlot({
     
     data <- filtered_data()
     
-    validate(
-      need(
-        nrow(data) > 0,
-        "No individual animal records are available."
-      )
-    )
-    
-    sex_data <- data %>%
-      
-      count(Sex)
-    
-    ggplot(
-      sex_data,
-      aes(
-        x = Sex,
-        y = n,
-        fill = Sex
-      )
-    ) +
-      
-      geom_col() +
-      
-      geom_text(
-        aes(label = n),
-        vjust = -0.5
-      ) +
-      
-      labs(
-        x = "Sex",
-        y = "Number of Animals"
-      ) +
-      
+    ggplot(data, aes(x = Sex, fill = Sex)) +
+      geom_bar() +
       theme_minimal() +
-      
-      theme(
-        legend.position = "none"
-      )
-    
+      labs(x = "Sex", y = "Number of Animals") +
+      theme(legend.position = "none")
   })
   
-  
-  # ==========================================================
-  # O. POPULATION BY AGE CLASS
-  # ==========================================================
   
   output$age_class_plot <- renderPlot({
     
-    data <- filtered_data() %>%
-      
-      filter(
-        !is.na(Age_Class),
-        Age_Class != ""
+    data <- filtered_data()
+    
+    ggplot(data, aes(x = Age_Class, fill = Age_Class)) +
+      geom_bar() +
+      theme_minimal() +
+      labs(x = "Age Class", y = "Number of Animals") +
+      theme(
+        legend.position = "none",
+        axis.text.x = element_text(angle = 30, hjust = 1)
       )
-    
-    validate(
-      need(
-        nrow(data) > 0,
-        "No age-class information is available."
-      )
-    )
-    
-    age_data <- data %>%
-      
-      count(Age_Class)
-    
-    ggplot(
-      age_data,
-      aes(
-        x = reorder(Age_Class, -n),
-        y = n
-      )
-    ) +
-      
-      geom_col(fill = "#2e7d32") +
-      
-      geom_text(
-        aes(label = n),
-        vjust = -0.5
-      ) +
-      
-      labs(
-        x = "Age Class",
-        y = "Number of Animals"
-      ) +
-      
-      theme_minimal()
-    
   })
   
-  
-  # ==========================================================
-  # P. POPULATION BY AGE CATEGORY
-  # ==========================================================
   
   output$age_category_plot <- renderPlot({
     
-    data <- filtered_data() %>%
-      
-      filter(
-        !is.na(Age_Category),
-        Age_Category != ""
+    data <- filtered_data()
+    
+    ggplot(data, aes(x = Age_Category, fill = Age_Category)) +
+      geom_bar() +
+      theme_minimal() +
+      labs(x = "Age Category", y = "Number of Animals") +
+      theme(
+        legend.position = "none",
+        axis.text.x = element_text(angle = 30, hjust = 1)
       )
-    
-    validate(
-      need(
-        nrow(data) > 0,
-        "No age-category information is available."
-      )
-    )
-    
-    category_data <- data %>%
-      
-      count(Age_Category)
-    
-    ggplot(
-      category_data,
-      aes(
-        x = reorder(Age_Category, -n),
-        y = n
-      )
-    ) +
-      
-      geom_col(fill = "#66bb6a") +
-      
-      geom_text(
-        aes(label = n),
-        vjust = -0.5
-      ) +
-      
-      labs(
-        x = "Age Category",
-        y = "Number of Animals"
-      ) +
-      
-      theme_minimal()
-    
   })
   
   
-  # ==========================================================
-  # R. DEMOGRAPHIC SEX DISTRIBUTION
-  # ==========================================================
+  output$notch_plot <- renderPlot({
+    
+    data <- filtered_data()
+    
+    ggplot(data, aes(x = Notch_Status, fill = Notch_Status)) +
+      geom_bar() +
+      theme_minimal() +
+      labs(x = "Notch Status", y = "Number of Animals") +
+      theme(legend.position = "none")
+  })
+  
+  
+  # =======================================================
+  # POPULATION DEMOGRAPHICS GRAPHS
+  # =======================================================
   
   output$demographic_sex_plot <- renderPlot({
     
     data <- filtered_data()
     
-    validate(
-      need(
-        nrow(data) > 0,
-        "No animal records are available."
-      )
-    )
-    
-    sex_data <- data %>%
-      
-      count(Sex)
-    
-    ggplot(
-      sex_data,
-      aes(
-        x = "",
-        y = n,
-        fill = Sex
-      )
-    ) +
-      
-      geom_col(
-        width = 1
-      ) +
-      
-      coord_polar("y") +
-      
+    ggplot(data, aes(x = Sex, fill = Sex)) +
+      geom_bar() +
+      theme_minimal() +
       labs(
-        x = NULL,
-        y = NULL,
-        fill = "Sex"
+        title = "Population by Sex",
+        x = "Sex",
+        y = "Number of Animals"
       ) +
-      
-      theme_void()
-    
+      theme(legend.position = "none")
   })
   
   
-  # ==========================================================
-  # S. SEX BY AGE CLASS
-  # ==========================================================
-  
   output$sex_age_class_plot <- renderPlot({
     
-    data <- filtered_data() %>%
-      
-      filter(
-        !is.na(Age_Class),
-        Age_Class != ""
-      )
-    
-    validate(
-      need(
-        nrow(data) > 0,
-        "No age-class information is available."
-      )
-    )
+    data <- filtered_data()
     
     ggplot(
       data,
-      aes(
-        x = Age_Class,
-        fill = Sex
-      )
+      aes(x = Age_Class, fill = Sex)
     ) +
-      
-      geom_bar(
-        position = "dodge"
-      ) +
-      
+      geom_bar(position = "dodge") +
+      theme_minimal() +
       labs(
         x = "Age Class",
         y = "Number of Animals",
         fill = "Sex"
       ) +
-      
-      theme_minimal()
-    
+      theme(
+        axis.text.x = element_text(angle = 30, hjust = 1)
+      )
   })
   
   
-  # ==========================================================
-  # T. AGE CATEGORY BY SEX
-  # ==========================================================
-  
-  output$category_sex_plot <- renderPlot({
+  output$age_category_sex_plot <- renderPlot({
     
-    data <- filtered_data() %>%
-      
-      filter(
-        !is.na(Age_Category),
-        Age_Category != ""
-      )
-    
-    validate(
-      need(
-        nrow(data) > 0,
-        "No age-category information is available."
-      )
-    )
+    data <- filtered_data()
     
     ggplot(
       data,
-      aes(
-        x = Age_Category,
-        fill = Sex
-      )
+      aes(x = Age_Category, fill = Sex)
     ) +
-      
-      geom_bar(
-        position = "dodge"
-      ) +
-      
+      geom_bar(position = "dodge") +
+      theme_minimal() +
       labs(
         x = "Age Category",
         y = "Number of Animals",
         fill = "Sex"
       ) +
-      
-      theme_minimal()
-    
+      theme(
+        axis.text.x = element_text(angle = 30, hjust = 1)
+      )
   })
   
   
-  # ==========================================================
-  # U. AVERAGE AGE
-  # ==========================================================
+  # =======================================================
+  # ANNUAL MORTALITY GRAPH
+  # =======================================================
+  
+  output$mortality_year_plot <- renderPlot({
+    
+    data <- mortality_data()
+    
+    data <- data %>%
+      dplyr::filter(!is.na(Date_of_Death)) %>%
+      dplyr::mutate(
+        Death_Year = lubridate::year(Date_of_Death)
+      ) %>%
+      dplyr::count(Death_Year, name = "Deaths")
+    
+    if (nrow(data) == 0) {
+      return(
+        ggplot() +
+          annotate(
+            "text",
+            x = 1,
+            y = 1,
+            label = "No mortality records with valid death dates available."
+          ) +
+          theme_void()
+      )
+    }
+    
+    ggplot(
+      data,
+      aes(x = Death_Year, y = Deaths)
+    ) +
+      geom_col(fill = "firebrick") +
+      geom_text(
+        aes(label = Deaths),
+        vjust = -0.4
+      ) +
+      scale_x_continuous(
+        breaks = scales::pretty_breaks()
+      ) +
+      theme_minimal() +
+      labs(
+        x = "Year of Death",
+        y = "Number of Deaths"
+      )
+  })
+  
+  
+  output$total_mortality <- renderValueBox({
+    
+    data <- mortality_data()
+    
+    valueBox(
+      nrow(
+        data %>%
+          dplyr::filter(!is.na(Date_of_Death))
+      ),
+      "Recorded Deaths",
+      icon = icon("heart-crack"),
+      color = "red"
+    )
+  })
+  
+  
+  output$latest_mortality_year <- renderValueBox({
+    
+    data <- mortality_data()
+    
+    years <- lubridate::year(data$Date_of_Death)
+    years <- years[!is.na(years)]
+    
+    latest <- if (length(years) == 0) {
+      "N/A"
+    } else {
+      max(years)
+    }
+    
+    valueBox(
+      latest,
+      "Latest Death Year",
+      icon = icon("calendar"),
+      color = "yellow"
+    )
+  })
+  
+  
+  output$mortality_records <- renderValueBox({
+    
+    data <- mortality_data()
+    
+    valueBox(
+      nrow(data),
+      "Mortality Records",
+      icon = icon("file-lines"),
+      color = "blue"
+    )
+  })
+  
+  
+  # =======================================================
+  # REPRODUCTION VALUE BOXES
+  # =======================================================
+  
+  output$total_births <- renderValueBox({
+    
+    data <- reproduction_data()
+    
+    births <- data %>%
+      dplyr::filter(!is.na(Birth_Date))
+    
+    valueBox(
+      nrow(births),
+      "Recorded Births",
+      icon = icon("baby"),
+      color = "green"
+    )
+  })
+  
+  
+  output$mature_females <- renderValueBox({
+    
+    data <- filtered_data()
+    
+    number <- sum(
+      data$Sex == "Female" &
+        grepl(
+          "mature|adult",
+          data$Age_Class,
+          ignore.case = TRUE
+        ),
+      na.rm = TRUE
+    )
+    
+    valueBox(
+      number,
+      "Mature Females",
+      icon = icon("venus"),
+      color = "purple"
+    )
+  })
+  
+  
+  output$mature_males <- renderValueBox({
+    
+    data <- filtered_data()
+    
+    number <- sum(
+      data$Sex == "Male" &
+        grepl(
+          "mature|adult",
+          data$Age_Class,
+          ignore.case = TRUE
+        ),
+      na.rm = TRUE
+    )
+    
+    valueBox(
+      number,
+      "Mature Males",
+      icon = icon("mars"),
+      color = "blue"
+    )
+  })
+  
+  
+  # =======================================================
+  # ANNUAL BIRTH TREND
+  # =======================================================
+  
+  output$birth_trend_plot <- renderPlot({
+    
+    data <- reproduction_data()
+    
+    births <- data %>%
+      dplyr::filter(!is.na(Birth_Date)) %>%
+      dplyr::mutate(
+        Birth_Year = lubridate::year(Birth_Date)
+      ) %>%
+      dplyr::count(Birth_Year, name = "Births")
+    
+    if (nrow(births) == 0) {
+      return(
+        ggplot() +
+          annotate(
+            "text",
+            x = 1,
+            y = 1,
+            label = "No valid birth-date information is available."
+          ) +
+          theme_void()
+      )
+    }
+    
+    ggplot(
+      births,
+      aes(x = Birth_Year, y = Births)
+    ) +
+      geom_line(
+        colour = "darkgreen",
+        linewidth = 1.2
+      ) +
+      geom_point(
+        colour = "darkgreen",
+        size = 3
+      ) +
+      geom_text(
+        aes(label = Births),
+        vjust = -0.8
+      ) +
+      scale_x_continuous(
+        breaks = scales::pretty_breaks()
+      ) +
+      theme_minimal() +
+      labs(
+        x = "Year",
+        y = "Number of Births"
+      )
+  })
+  
+  
+  # =======================================================
+  # MATURE FEMALE VS MATURE MALE GRAPH
+  # =======================================================
+  
+  output$mature_sex_plot <- renderPlot({
+    
+    data <- filtered_data()
+    
+    mature <- data %>%
+      dplyr::filter(
+        grepl(
+          "mature|adult",
+          Age_Class,
+          ignore.case = TRUE
+        ),
+        Sex %in% c("Female", "Male")
+      ) %>%
+      dplyr::count(Sex, name = "Animals")
+    
+    if (nrow(mature) == 0) {
+      return(
+        ggplot() +
+          annotate(
+            "text",
+            x = 1,
+            y = 1,
+            label = paste(
+              "No mature animals found.",
+              "Check the Age_Class values."
+            )
+          ) +
+          theme_void()
+      )
+    }
+    
+    ggplot(
+      mature,
+      aes(x = Sex, y = Animals, fill = Sex)
+    ) +
+      geom_col(width = 0.6) +
+      geom_text(
+        aes(label = Animals),
+        vjust = -0.5
+      ) +
+      theme_minimal() +
+      labs(
+        x = "Sex",
+        y = "Number of Mature Animals"
+      ) +
+      theme(legend.position = "none")
+  })
+  
+  
+  # =======================================================
+  # SIGHTING LOG: LATEST SIGHTING PER ANIMAL
+  # =======================================================
+  
+  latest_sightings <- shiny::reactive({
+    
+    population <- population_data()
+    
+    sightings <- sightings_data()
+    
+    if (nrow(sightings) > 0) {
+      
+      latest <- sightings %>%
+        dplyr::filter(
+          !is.na(Animal_ID),
+          Animal_ID != "",
+          !is.na(Date_Seen)
+        ) %>%
+        dplyr::arrange(
+          Animal_ID,
+          dplyr::desc(Date_Seen)
+        ) %>%
+        dplyr::group_by(Animal_ID) %>%
+        dplyr::slice(1) %>%
+        dplyr::ungroup() %>%
+        dplyr::select(
+          Animal_ID,
+          Last_Seen = Date_Seen,
+          Last_Location = Location
+        )
+      
+    } else {
+      
+      latest <- data.frame(
+        Animal_ID = character(),
+        Last_Seen = as.Date(character()),
+        Last_Location = character()
+      )
+    }
+    
+    
+    # Use unique animals from the population
+    animals <- population %>%
+      dplyr::filter(
+        !is.na(Animal_ID),
+        Animal_ID != ""
+      ) %>%
+      dplyr::distinct(Animal_ID)
+    
+    
+    result <- dplyr::left_join(
+      animals,
+      latest,
+      by = "Animal_ID"
+    )
+    
+    result <- result %>%
+      dplyr::mutate(
+        
+        Days_Since_Seen = as.integer(
+          Sys.Date() - Last_Seen
+        ),
+        
+        Monitoring_Status = dplyr::case_when(
+          
+          is.na(Last_Seen) ~ "No Record",
+          
+          Days_Since_Seen <= 7 ~ "Green",
+          
+          Days_Since_Seen <= 14 ~ "Amber",
+          
+          Days_Since_Seen > 14 ~ "Red"
+          
+        )
+      )
+    
+    result
+  })
+  
+  
+  # =======================================================
+  # SIGHTING STATUS VALUE BOXES
+  # =======================================================
+  
+  output$green_rhinos <- renderValueBox({
+    
+    data <- latest_sightings()
+    
+    valueBox(
+      sum(data$Monitoring_Status == "Green"),
+      "Green: 0–7 Days",
+      icon = icon("check-circle"),
+      color = "green"
+    )
+  })
+  
+  
+  output$amber_rhinos <- renderValueBox({
+    
+    data <- latest_sightings()
+    
+    valueBox(
+      sum(data$Monitoring_Status == "Amber"),
+      "Amber: 8–14 Days",
+      icon = icon("clock"),
+      color = "yellow"
+    )
+  })
+  
+  
+  output$red_rhinos <- renderValueBox({
+    
+    data <- latest_sightings()
+    
+    valueBox(
+      sum(data$Monitoring_Status == "Red"),
+      "Red: Over 14 Days",
+      icon = icon("exclamation-triangle"),
+      color = "red"
+    )
+  })
+  
+  
+  output$unrecorded_rhinos <- renderValueBox({
+    
+    data <- latest_sightings()
+    
+    valueBox(
+      sum(data$Monitoring_Status == "No Record"),
+      "No Sighting Record",
+      icon = icon("question-circle"),
+      color = "blue"
+    )
+  })
+  
+  
+  # =======================================================
+  # SIGHTING STATUS TABLE
+  # =======================================================
+  
+  output$sighting_status_table <- DT::renderDT({
+    
+    data <- latest_sightings() %>%
+      dplyr::arrange(
+        factor(
+          Monitoring_Status,
+          levels = c(
+            "Red",
+            "Amber",
+            "Green",
+            "No Record"
+          )
+        )
+      )
+    
+    data$Last_Seen <- as.character(data$Last_Seen)
+    
+    DT::datatable(
+      data,
+      rownames = FALSE,
+      options = list(
+        pageLength = 10,
+        scrollX = TRUE
+      )
+    ) %>%
+      DT::formatStyle(
+        "Monitoring_Status",
+        target = "row",
+        backgroundColor = DT::styleEqual(
+          c("Green", "Amber", "Red", "No Record"),
+          c(
+            "#d4edda",
+            "#fff3cd",
+            "#f8d7da",
+            "#e2e3e5"
+          )
+        )
+      )
+  })
+  
+  
+  # =======================================================
+  # COMPLETE SIGHTING HISTORY
+  # =======================================================
+  
+  output$sighting_history_table <- DT::renderDT({
+    
+    data <- sightings_data()
+    
+    if (nrow(data) > 0) {
+      
+      data <- data %>%
+        dplyr::mutate(
+          Days_Since_Sighting = as.integer(
+            Sys.Date() - Date_Seen
+          )
+        ) %>%
+        dplyr::arrange(
+          dplyr::desc(Date_Seen)
+        )
+    }
+    
+    DT::datatable(
+      data,
+      rownames = FALSE,
+      options = list(
+        pageLength = 10,
+        scrollX = TRUE
+      )
+    )
+  })
+  
+  
+  # =======================================================
+  # AGE ANALYSIS VALUE BOXES
+  # =======================================================
   
   output$average_age <- renderValueBox({
     
     data <- filtered_data()
     
-    ages <- data$Age[
-      !is.na(data$Age) &
-        is.finite(data$Age)
-    ]
-    
-    average <- if (length(ages) > 0) {
-      round(mean(ages), 1)
-    } else {
+    average <- if (
+      all(is.na(data$Age))
+    ) {
       "N/A"
+    } else {
+      round(mean(data$Age, na.rm = TRUE), 1)
     }
     
     valueBox(
-      
-      value = average,
-      
-      subtitle = "Average Age (Years)",
-      
+      average,
+      "Average Age (Years)",
       icon = icon("calculator"),
-      
       color = "green"
-      
     )
-    
   })
   
-  
-  # ==========================================================
-  # V. YOUNGEST ANIMAL
-  # ==========================================================
   
   output$youngest_age <- renderValueBox({
     
     data <- filtered_data()
     
-    ages <- data$Age[
-      !is.na(data$Age) &
-        is.finite(data$Age)
-    ]
-    
-    youngest <- if (length(ages) > 0) {
-      round(min(ages), 1)
-    } else {
+    youngest <- if (
+      all(is.na(data$Age))
+    ) {
       "N/A"
+    } else {
+      min(data$Age, na.rm = TRUE)
     }
     
     valueBox(
-      
-      value = youngest,
-      
-      subtitle = "Youngest Age (Years)",
-      
-      icon = icon("baby"),
-      
-      color = "aqua"
-      
+      youngest,
+      "Youngest Age (Years)",
+      icon = icon("child"),
+      color = "blue"
     )
-    
   })
   
-  
-  # ==========================================================
-  # W. OLDEST ANIMAL
-  # ==========================================================
   
   output$oldest_age <- renderValueBox({
     
     data <- filtered_data()
     
-    ages <- data$Age[
-      !is.na(data$Age) &
-        is.finite(data$Age)
-    ]
-    
-    oldest <- if (length(ages) > 0) {
-      round(max(ages), 1)
-    } else {
+    oldest <- if (
+      all(is.na(data$Age))
+    ) {
       "N/A"
+    } else {
+      max(data$Age, na.rm = TRUE)
     }
     
     valueBox(
-      
-      value = oldest,
-      
-      subtitle = "Oldest Age (Years)",
-      
+      oldest,
+      "Oldest Age (Years)",
       icon = icon("paw"),
-      
       color = "purple"
-      
     )
-    
   })
   
   
-  # ==========================================================
-  # X. AGE DISTRIBUTION
-  # ==========================================================
+  # =======================================================
+  # AGE HISTOGRAM
+  # =======================================================
   
   output$age_histogram <- renderPlot({
     
     data <- filtered_data() %>%
-      
-      filter(
+      dplyr::filter(
         !is.na(Age),
-        is.finite(Age)
+        Age >= 0
       )
     
-    validate(
-      need(
-        nrow(data) > 0,
-        "No age information is available."
+    if (nrow(data) == 0) {
+      return(
+        ggplot() +
+          annotate(
+            "text",
+            x = 1,
+            y = 1,
+            label = "No valid age information is available."
+          ) +
+          theme_void()
       )
-    )
+    }
     
-    ggplot(
-      data,
-      aes(x = Age)
-    ) +
-      
+    ggplot(data, aes(x = Age)) +
       geom_histogram(
         bins = 15,
-        fill = "#2e7d32",
+        fill = "darkgreen",
         colour = "white"
       ) +
-      
+      theme_minimal() +
       labs(
         x = "Age (Years)",
         y = "Number of Animals"
-      ) +
-      
-      theme_minimal()
-    
+      )
   })
   
   
-  # ==========================================================
-  # Y. BIRTHS BY YEAR
-  # ==========================================================
-  
+  # =======================================================
+  # BIRTH YEAR GRAPH
+  # =======================================================
   
   output$birth_year_plot <- renderPlot({
     
-    data <- filtered_data()
+    data <- filtered_data() %>%
+      dplyr::filter(!is.na(DOB)) %>%
+      dplyr::mutate(
+        Birth_Year = lubridate::year(DOB)
+      ) %>%
+      dplyr::count(Birth_Year, name = "Animals")
     
-    # Recheck and standardise dates
-    data$Date_of_Birth <- as.Date(
-      vapply(
-        data$Date_of_Birth,
-        function(x) {
-          result <- safe_date(x)
-          
-          if (is.na(result)) {
-            return(NA_character_)
-          }
-          
-          format(result, "%Y-%m-%d")
-        },
-        character(1)
+    if (nrow(data) == 0) {
+      return(
+        ggplot() +
+          annotate(
+            "text",
+            x = 1,
+            y = 1,
+            label = "No valid date-of-birth information is available."
+          ) +
+          theme_void()
       )
-    )
-    
-    # Remove missing dates
-    data <- data %>%
-      filter(!is.na(Date_of_Birth)) %>%
-      mutate(
-        Birth_Year = format(Date_of_Birth, "%Y")
-      )
-    
-    validate(
-      need(
-        nrow(data) > 0,
-        "No valid dates of birth were found. Check the Excel date column."
-      )
-    )
-    
-    # Count animals born per year
-    birth_data <- data %>%
-      count(Birth_Year) %>%
-      arrange(Birth_Year)
+    }
     
     ggplot(
-      birth_data,
-      aes(
-        x = Birth_Year,
-        y = n,
-        group = 1
-      )
+      data,
+      aes(x = Birth_Year, y = Animals)
     ) +
-      
-      geom_line(
-        colour = "#43a047",
-        linewidth = 1.2
-      ) +
-      
-      geom_point(
-        colour = "#1b5e20",
-        size = 3
-      ) +
-      
-      geom_text(
-        aes(label = n),
-        vjust = -0.8
-      ) +
-      
+      geom_col(fill = "darkgreen") +
+      theme_minimal() +
       labs(
-        title = "Animal Births by Year",
         x = "Birth Year",
         y = "Number of Animals"
-      ) +
-      
-      theme_minimal()
-    
+      )
   })
   
   
+  # =======================================================
+  # ANIMAL REGISTER
+  # =======================================================
   
-  # ==========================================================
-  # Z. ANIMAL REGISTER TABLE
-  # ==========================================================
-  
-  output$register_table <- renderDT({
+  output$animal_table <- DT::renderDT({
     
     data <- filtered_data()
     
     DT::datatable(
-      
       data,
-      
       rownames = FALSE,
-      
+      filter = "top",
       options = list(
-        
         pageLength = 10,
-        
-        scrollX = TRUE,
-        
-        autoWidth = TRUE
-        
+        scrollX = TRUE
       )
-      
     )
-    
   })
   
   
-  # ==========================================================
-  # AA. DOWNLOAD ANIMAL REGISTER
-  # ==========================================================
+  # =======================================================
+  # DOWNLOAD ANIMAL REGISTER
+  # =======================================================
   
-  output$download_register <- downloadHandler(
+  output$download_data <- downloadHandler(
     
     filename = function() {
-      
       paste0(
-        "Wildlife_Animal_Register_",
+        "Wildlife_Population_Register_",
         Sys.Date(),
         ".csv"
       )
-      
     },
     
     content = function(file) {
       
       write.csv(
-        combined_data(),
+        filtered_data(),
         file,
-        row.names = FALSE,
-        na = ""
+        row.names = FALSE
       )
-      
     }
-    
   )
   
-  
-  # ==========================================================
-  # AB. PREVIEW SELECTED WORKSHEET
-  # ==========================================================
-  
-  output$workbook_preview <- renderDT({
-    
-    req(workbook_data())
-    
-    req(input$workbook_sheet)
-    
-    workbook <- workbook_data()
-    
-    req(input$workbook_sheet %in% names(workbook))
-    
-    preview <- as.data.frame(
-      workbook[[input$workbook_sheet]]
-    )
-    
-    # Give the columns readable names
-    
-    colnames(preview) <- paste0(
-      "Column_",
-      seq_len(ncol(preview))
-    )
-    
-    DT::datatable(
-      
-      preview,
-      
-      rownames = TRUE,
-      
-      options = list(
-        
-        pageLength = 15,
-        
-        scrollX = TRUE,
-        
-        scrollY = "500px",
-        
-        autoWidth = TRUE
-        
-      )
-      
-    )
-    
-  })
-  
-  
 }
-
