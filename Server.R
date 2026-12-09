@@ -687,4 +687,26 @@ server <- function(input, output, session) {
       write.csv(filtered_data(), file, row.names = FALSE, na = "")
     }
   )
+  
+  # =======================================================
+  # DATA DICTIONARY
+  # =======================================================
+  
+  output$dictionary_table <- renderDT({
+    datatable(
+      data_dictionary,
+      filter = "top",
+      options = list(pageLength = 15, scrollX = TRUE),
+      rownames = FALSE
+    )
+  })
+  
+  output$download_dictionary <- downloadHandler(
+    filename = function() {
+      paste0("rhino_data_dictionary_", Sys.Date(), ".csv")
+    },
+    content = function(file) {
+      write.csv(data_dictionary, file, row.names = FALSE, na = "")
+    }
+  )
 }

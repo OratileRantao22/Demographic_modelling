@@ -248,11 +248,12 @@ ui <- dashboardPage(
           tagList(icon("users"), " Demographics"),
           tagList(icon("baby"), " Reproduction"),
           tagList(icon("binoculars"), " Sighting Log"),
-          tagList(icon("list"), " Animal Register")
+          tagList(icon("list"), " Animal Register"),
+          tagList(icon("book"), " Data Dictionary")
         ),
         choiceValues = c(
           "overview", "demographics", "reproduction",
-          "sightings", "register"
+          "sightings", "register", "dictionary"
         ),
         selected = "overview",
         inline = TRUE
@@ -454,6 +455,25 @@ ui <- dashboardPage(
                 ),
                 br(), br(),
                 DTOutput("animal_table")
+              )
+            )
+          ),
+          
+          tabPanel(
+            title = "Data Dictionary",
+            value = "dictionary",
+            h3("Data Dictionary"),
+            fluidRow(
+              box(
+                title = "Terms, Concepts and Formulas",
+                width = 12, solidHeader = FALSE,
+                downloadButton(
+                  "download_dictionary",
+                  "Download Dictionary",
+                  class = "btn-success"
+                ),
+                br(), br(),
+                DTOutput("dictionary_table")
               )
             )
           )

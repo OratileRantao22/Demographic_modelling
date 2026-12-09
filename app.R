@@ -1,4 +1,3 @@
-
 # =========================================================
 # WILDLIFE POPULATION DEMOGRAPHIC DASHBOARD
 # MAIN APPLICATION
@@ -36,7 +35,8 @@ library(stringr)
 library(lubridate)
 library(scales)
 
-# Load UI and Server
+# Load data dictionary, UI and Server
+source("dictionary.R", local = TRUE)
 source("ui.R", local = TRUE)
 source("server.R", local = TRUE)
 
@@ -45,4 +45,3 @@ shinyApp(
   ui = ui,
   server = server
 )
-
