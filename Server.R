@@ -13,6 +13,85 @@ library(stringr)
 library(lubridate)
 
 # ---------------------------------------------------------
+# DATA DICTIONARY (terms, concepts and formulas)
+# ---------------------------------------------------------
+
+data_dictionary <- data.frame(
+  Section = c(
+    rep("Term", 26),
+    rep("Concept", 3),
+    rep("Formula", 2)
+  ),
+  Term = c(
+    "Adult",
+    "Age Category",
+    "Age Class",
+    "Alive",
+    "Area not available to rhinos",
+    'Births to "clean" females',
+    "Births to recognizable females",
+    "Carcasses with no ID yet",
+    "Conservation Authority",
+    "Date Calc",
+    "Date released",
+    "Deaths of known animals",
+    "Deceased",
+    "Introduced",
+    "Juvenile/Calf",
+    "Notch",
+    "Park Name",
+    "Park Size",
+    "Population estimate (N)",
+    "Removed",
+    "Reporting Year",
+    "Source",
+    "Species/Subspecies",
+    "Status",
+    "Sub-adult",
+    "Yearling",
+    "Viability",
+    "Growth",
+    "Harvest",
+    "Exponential growth model",
+    "Logistic growth model"
+  ),
+  Meaning = c(
+    "A rhino aged 7 years or older.",
+    "Life stage by age: Juvenile/Calf (under 1 year), Yearling (1 to under 2), Sub-adult (2 to under 7), Adult (7 and older).",
+    "Finer age band, A to F: A under 0.25 years, B 0.25 to under 1, C 1 to under 2, D 2 to under 3.5, E 3.5 to under 7, F 7 and over. Each class sits inside one Age Category.",
+    "The rhino is living and counted in the population. It has no Date of Death.",
+    "Part of the park rhinos can't use, such as lakes and wetlands.",
+    "Definition being confirmed with the data provider.",
+    "Calves born to individually identified mothers.",
+    "Dead rhinos found whose identity isn't known yet, so not counted as known deaths.",
+    "The organisation responsible for managing the park.",
+    "The date age is worked out up to: the date of death if the rhino is dead, otherwise the reporting date.",
+    "The day the rhino was let out into the park.",
+    "Deaths of individually identified rhinos.",
+    "The rhino has died. It should have a Date of Death and is not counted in the population.",
+    "Rhinos brought into the park from elsewhere in the period.",
+    "A rhino under 1 year old.",
+    "Ear-cut pattern that identifies one rhino, like a number plate.",
+    "The park reporting.",
+    "Total park area.",
+    "Best estimate of rhinos alive on the stated date.",
+    "Rhinos taken out of the park, e.g. moved elsewhere.",
+    "The year the figures cover.",
+    "Where the rhino came from.",
+    "Which rhino the report covers, e.g. black or white.",
+    "Whether the rhino is alive or has died. Values: Alive or Deceased.",
+    "A rhino aged 2 to under 7 years.",
+    "A rhino aged 1 to under 2 years.",
+    "The likelihood that a wild species or population can survive, reproduce, and adapt over the long term without going locally or globally extinct.",
+    "An increase in wild animal populations (population recovery or abundance), or the growth of conservation efforts and the wildlife economy that supports them.",
+    "The regulated removal or collection of wild animals, plants, fungi, or their products from their natural habitats for food, materials, cultural practices, or population management.",
+    "N_t = N_0 * e^(r*t). Used to understand population growth when resources are not limited. Where: N_t = projected population, N_0 = starting population, r = intrinsic growth rate, t = time.",
+    "N_t = K / (1 + ((K - N_0) / N_0) * e^(-r*t)). Accounts for environmental carrying capacity. Where: N_t = projected population, N_0 = starting population, r = intrinsic growth rate, K = carrying capacity, t = time."
+  ),
+  stringsAsFactors = FALSE
+)
+
+# ---------------------------------------------------------
 # HELPER FUNCTIONS
 # ---------------------------------------------------------
 

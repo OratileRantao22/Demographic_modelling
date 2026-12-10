@@ -35,8 +35,7 @@ library(stringr)
 library(lubridate)
 library(scales)
 
-# Load data dictionary, UI and Server
-source("dictionary.R", local = TRUE)
+# Load UI and Server
 source("ui.R", local = TRUE)
 source("server.R", local = TRUE)
 
