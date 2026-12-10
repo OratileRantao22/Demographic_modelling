@@ -246,7 +246,7 @@ ui <- dashboardPage(
         choiceNames = list(
           tagList(icon("home"), " Overview"),
           tagList(icon("users"), " Demographics"),
-          tagList(icon("baby"), " Reproduction"),
+          tagList(icon("hatching_chick"), " Reproduction"),
           tagList(icon("binoculars"), " Sighting Log"),
           tagList(icon("list"), " Animal Register"),
           tagList(icon("book"), " Data Dictionary")
@@ -393,22 +393,16 @@ ui <- dashboardPage(
               valueBoxOutput("mature_females", width = 4),
               valueBoxOutput("mature_males", width = 4)
             ),
-            fluidRow(
-              box(
-                title = "Birth Records Over Time",
-                width = 6, solidHeader = FALSE,
-                plotOutput("birth_trend_plot", height = 300)
-              ),
+            
               box(
                 title = "Mature Population by Sex",
                 width = 6, solidHeader = FALSE,
                 plotOutput("mature_sex_plot", height = 300)
-              )
-            ),
+              ),
             fluidRow(
               box(
                 title = "Births by Year",
-                width = 12, solidHeader = FALSE,
+                width = 6, solidHeader = FALSE,
                 plotOutput("birth_year_plot", height = 300)
               )
             )
