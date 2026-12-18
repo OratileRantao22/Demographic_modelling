@@ -345,6 +345,18 @@ process_workbook <- function(file) {
       c("Age Category", "Age_Category")
     )
     
+    species_col <- find_column(
+      df,
+      c("Species", "Species/Subspecies")
+    )
+    
+    # Only worksheets that describe individual animals are registers.
+    # Event and sighting logs also contain an animal ID, but they have
+    # no sex, age or date of birth, so they must not be counted as animals.
+    if (is.null(sex_col) && is.null(age_col) && is.null(dob_col)) {
+      return(NULL)
+    }
+    
     result <- data.frame(
       
       Animal_ID = as.character(df[[id_col]]),
@@ -383,6 +395,12 @@ process_workbook <- function(file) {
         as.character(df[[age_category_col]])
       } else {
         NA_character_
+      },
+      
+      Species = if (!is.null(species_col)) {
+        as.character(df[[species_col]])
+      } else {
+        sheet_name
       },
       
       Source_Sheet = sheet_name,
@@ -430,7 +448,7 @@ process_workbook <- function(file) {
         "unnotched"
       ) ~ "No Notch",
       
-      TRUE ~ "Not Recorded"
+      TRUE ~ "Notched"
     )
     
     result <- result[
@@ -528,6 +546,16 @@ server <- function(input, output, session) {
     
     updateSelectInput(
       session,
+      "species_filter",
+      choices = c(
+        "All",
+        sort(unique(stats::na.omit(data$Species)))
+      ),
+      selected = "All"
+    )
+    
+    updateSelectInput(
+      session,
       "sex_filter",
       choices = c("All", "Male", "Female", "Unknown"),
       selected = "All"
@@ -570,6 +598,17 @@ server <- function(input, output, session) {
       data <- dplyr::filter(
         data,
         Source_Sheet == input$sheet_filter
+      )
+    }
+    
+    if (
+      !is.null(input$species_filter) &&
+      input$species_filter != "All"
+    ) {
+      
+      data <- dplyr::filter(
+        data,
+        Species == input$species_filter
       )
     }
     
@@ -768,52 +807,95 @@ server <- function(input, output, session) {
   })
   
   
+  # Age distribution as a population pyramid (2-year bands, males left, females right)
   output$age_histogram <- renderPlot({
     
     data <- filtered_data() %>%
       dplyr::filter(
         !is.na(Age),
-        Age >= 0
+        Age >= 0,
+        Sex %in% c("Male", "Female")
       )
     
     if (nrow(data) == 0) {
       
       empty_plot(
-        "No valid age information is available."
+        "No male/female age information is available."
       )
       
       return()
     }
     
-    ggplot(data, aes(x = Age)) +
+    upper <- max(2, ceiling((max(data$Age) + 0.001) / 2) * 2)
+    
+    breaks <- seq(0, upper, by = 2)
+    
+    band_labels <- paste0(
+      head(breaks, -1),
+      "-",
+      tail(breaks, -1)
+    )
+    
+    data <- data %>%
+      dplyr::mutate(
+        Age_Band = cut(
+          Age,
+          breaks = breaks,
+          labels = band_labels,
+          right = FALSE,
+          include.lowest = TRUE
+        )
+      ) %>%
+      dplyr::count(Age_Band, Sex) %>%
+      dplyr::mutate(
+        Pyramid_Count = ifelse(Sex == "Male", -n, n)
+      )
+    
+    ggplot(
+      data,
+      aes(
+        x = Pyramid_Count,
+        y = Age_Band,
+        fill = Sex
+      )
+    ) +
       
-      geom_histogram(
-        bins = 15,
-        fill = dashboard_colours["medium_green"],
-        colour = "white",
+      geom_col(width = 0.85) +
+      
+      geom_vline(
+        xintercept = 0,
+        colour = "#82978A",
         linewidth = 0.4
       ) +
       
-      stat_bin(
-        geom = "text",
+      geom_text(
         aes(
-          label = after_stat(
-            ifelse(count > 0, count, "")
-          )
+          label = n,
+          hjust = ifelse(Pyramid_Count < 0, 1.15, -0.15)
         ),
-        bins = 15,
-        vjust = -0.45,
         colour = "#52665A",
-        size = 3.5
+        size = 3.3
       ) +
       
-      scale_y_continuous(
-        expand = expansion(mult = c(0, 0.15))
+      scale_fill_manual(
+        values = c(
+          Male = "#6D9BB0",
+          Female = "#65A879"
+        )
       ) +
+      
+      scale_x_continuous(
+        labels = function(x) abs(x),
+        expand = expansion(mult = c(0.15, 0.15))
+      ) +
+      
+      scale_y_discrete(drop = FALSE) +
       
       labs(
-        x = "Age (years)",
-        y = "Number of Animals"
+        x = "Number of Animals",
+        y = "Age (years)",
+        fill = "Sex",
+        caption = "Each band includes its lower age, e.g. 2-4 means 2 to under 4 years."
       ) +
       
       dashboard_plot_theme()

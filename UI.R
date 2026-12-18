@@ -213,6 +213,17 @@ ui <- dashboardPage(
           border-radius: 8px;
         }
 
+        .fact-card {
+          background: #f4f9f5;
+          border-left: 5px solid #398653;
+          border-radius: 10px;
+          padding: 14px 18px;
+          margin-bottom: 14px;
+          color: #34493b;
+          font-size: 15px;
+          line-height: 1.55;
+        }
+
         @media (max-width: 900px) {
           .dashboard-layout { flex-direction: column; }
           .floating-filter-panel {
@@ -249,11 +260,12 @@ ui <- dashboardPage(
           tagList(icon("hatching_chick"), " Reproduction"),
           tagList(icon("binoculars"), " Sighting Log"),
           tagList(icon("list"), " Animal Register"),
-          tagList(icon("book"), " Data Dictionary")
+          tagList(icon("book"), " Data Dictionary"),
+          tagList(icon("lightbulb"), " Did You Know?")
         ),
         choiceValues = c(
           "overview", "demographics", "reproduction",
-          "sightings", "register", "dictionary"
+          "sightings", "register", "dictionary", "didyouknow"
         ),
         selected = "overview",
         inline = TRUE
@@ -282,6 +294,12 @@ ui <- dashboardPage(
           "Source Worksheet",
           choices = c("All Worksheets"),
           selected = "All Worksheets"
+        ),
+        selectInput(
+          "species_filter",
+          "Species",
+          choices = "All",
+          selected = "All"
         ),
         selectInput(
           "sex_filter",
@@ -327,12 +345,12 @@ ui <- dashboardPage(
               box(
                 title = "Population by Age Class",
                 width = 6, solidHeader = FALSE,
-                plotOutput("age_class_plot", height = 300)
+                plotOutput("age_class_plot", height = 400)
               ),
               box(
-                title = "Age Distribution",
+                title = "Age Distribution (Pyramid)",
                 width = 6, solidHeader = FALSE,
-                plotOutput("age_histogram", height = 300)
+                plotOutput("age_histogram", height = 400)
               )
             ),
             fluidRow(
@@ -393,13 +411,12 @@ ui <- dashboardPage(
               valueBoxOutput("mature_females", width = 4),
               valueBoxOutput("mature_males", width = 4)
             ),
-            
+            fluidRow(
               box(
                 title = "Mature Population by Sex",
                 width = 6, solidHeader = FALSE,
                 plotOutput("mature_sex_plot", height = 300)
               ),
-            fluidRow(
               box(
                 title = "Births by Year",
                 width = 6, solidHeader = FALSE,
@@ -458,7 +475,7 @@ ui <- dashboardPage(
             value = "dictionary",
             h3("Data Dictionary"),
             fluidRow(
-              box(
+               box(
                 title = "Terms, Concepts and Formulas",
                 width = 12, solidHeader = FALSE,
                 downloadButton(
@@ -468,6 +485,34 @@ ui <- dashboardPage(
                 ),
                 br(), br(),
                 DTOutput("dictionary_table")
+              )
+            )
+          ),
+
+          tabPanel(
+            title = "Did You Know?",
+            value = "didyouknow",
+            h3("Did You Know?"),
+            fluidRow(
+              box(
+                title = "Rhino Facts",
+                width = 12, solidHeader = FALSE,
+                div(class = "fact-card",
+                    "A rhino's horn is made of keratin, the same material as our fingernails. It has no bony core, unlike the horns of other mammals."),
+                div(class = "fact-card",
+                    "Only five rhino species remain: two in Africa (black and white) and three in Asia."),
+                div(class = "fact-card",
+                    "Rhino pregnancy lasts 15 to 16 months, and only the elephant's is longer."),
+                div(class = "fact-card",
+                    "Newborn calves can stand and start nursing two to three hours after birth."),
+                div(class = "fact-card",
+                    "Rhinos have poor eyesight but excellent hearing. They also respond to the alarm calls of sharper-eyed wildlife, such as the oxpecker bird."),
+                div(class = "fact-card",
+                    "A group of rhinos is sometimes called a \"crash.\""),
+                div(class = "fact-card",
+                    "Rhino horns can grow back, usually in about 18 months to two years."),
+                div(class = "fact-card",
+                    "The white rhino's name likely comes from the Dutch word \"wijd\", meaning wide, which refers to its wide mouth. That means \"white\" has nothing to do with colour.")
               )
             )
           )
